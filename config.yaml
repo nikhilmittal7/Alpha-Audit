@@ -1,0 +1,153 @@
+# =============================================================================
+# Configuration — Algorithmic Strategy Design & Honest Backtesting (NSE)
+# =============================================================================
+# Disclaimer: Educational research project, not investment advice.
+# Verify all cost rates, tax/STT rates, and the risk-free rate against current
+# NSE/SEBI circulars, your broker's charge sheet, and RBI/CCIL T-bill yields
+# before relying on any number here.
+
+project:
+  name: "AlphaAudit — NSE Strategy Validation & Backtesting Lab"
+  brand: "AlphaAudit"
+  tagline: "Bias-Free Algorithmic Strategy Design & Honest Backtesting (India)"
+  subtitle: "Algorithmic Strategy Design and Honest Backtesting on the Indian Equity Market"
+  author_name: "Nikhil Mittal"
+  author_role: "MBA (FinTech & AI)"
+  linkedin_url: "https://www.linkedin.com/in/nikhil-mittal-049520290"
+  github_url: ""           # Add after pushing the repo so no dead link appears
+  random_seed: 42
+  initial_capital: 1000000.0  # INR 10,00,000
+
+data:
+  benchmark_ticker: "^NSEI"
+  stock_tickers:
+    - "RELIANCE.NS"
+    - "HDFCBANK.NS"
+    - "TCS.NS"
+    - "INFY.NS"
+    - "ICICIBANK.NS"
+  start_date: "2012-01-01"
+  end_date: null          # null = latest available trading day
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  outlier_return_threshold: 0.20   # Flag |daily return| > 20%
+  min_years_required: 10
+  use_cache: true         # Reuse cached raw CSVs if already downloaded
+
+split:
+  train_start: "2012-01-01"
+  train_end: "2019-12-31"
+  test_start: "2020-01-01"
+  test_end: null          # null = latest available
+
+# -----------------------------------------------------------------------------
+# Risk-Free Rate Proxy (ANNUALIZED, decimal)
+# -----------------------------------------------------------------------------
+# PLACEHOLDER: 6.5% p.a. rough India 91-day T-bill proxy over 2012–2026.
+# Verify current 91D/364D T-bill yield from RBI / CCIL before production use.
+risk_free_rate: 0.065
+trading_days_per_year: 252
+
+# -----------------------------------------------------------------------------
+# Indian Equity Delivery Transaction Cost Model (PER-SIDE, decimal fractions)
+# -----------------------------------------------------------------------------
+# WARNING: These are CONSERVATIVE PLACEHOLDERS for educational backtesting.
+# They are NOT guaranteed to match exact statutory or broker rates today.
+# Verify current rates from:
+#   - Your broker's official charge sheet (e.g., Zerodha/Groww/ICICI Direct)
+#   - NSE/BSE transaction charge circulars
+#   - SEBI turnover fee & Finance Act STT / Stamp Duty schedules
+#
+# Notes on default components:
+#   - brokerage_rate: 0.00% (discount broker equity delivery placeholder;
+#       full-service brokers may charge 0.03%–0.50% per side).
+#   - stt_buy_rate / stt_sell_rate: 0.10% each side (delivery STT placeholder).
+#   - exchange_txn_rate: 0.00307% (NSE cash market approx placeholder).
+#   - sebi_charge_rate: 0.0001% (Rs 10 per crore placeholder).
+#   - gst_rate: 18% applied to (brokerage + exchange_txn + sebi_charge).
+#   - stamp_duty_buy_rate: 0.015% on BUY side only (Indian Stamp Act placeholder).
+#   - slippage_rate: 0.05% per side conservative execution impact placeholder
+#       (larger for small/mid-caps or stressed/illiquid sessions).
+#
+# Approximate default total:
+#   Buy side  ~ 0.00000 + 0.00100 + 0.0000307 + 0.000001 + 0.0000057 + 0.00015 + 0.00050 = ~0.169%
+#   Sell side ~ 0.00000 + 0.00100 + 0.0000307 + 0.000001 + 0.0000057 + 0.00000 + 0.00050 = ~0.154%
+#   Round trip ~ 0.323% (conservative for Indian cash delivery incl. STT & slippage).
+#   (Note: for index proxies/ETFs, STT differs; adjust accordingly.)
+costs:
+  brokerage_rate: 0.0000
+  stt_buy_rate: 0.0010
+  stt_sell_rate: 0.0010
+  exchange_txn_rate: 0.0000307
+  sebi_charge_rate: 0.000001
+  gst_rate: 0.18
+  stamp_duty_buy_rate: 0.00015
+  slippage_rate: 0.0005
+  cost_multipliers: [0.0, 1.0, 2.0, 3.0]
+
+# -----------------------------------------------------------------------------
+# Strategy Default Parameters (do NOT tune on full dataset)
+# -----------------------------------------------------------------------------
+strategies:
+  ma_50_200:
+    fast: 50
+    slow: 200
+  ma_20_50:
+    fast: 20
+    slow: 50
+  rsi_filtered:
+    rsi_period: 14
+    entry_threshold: 30
+    exit_threshold: 55
+    trend_sma: 200
+    max_hold_days: 20
+    use_trend_filter: true
+  rsi_unfiltered:
+    rsi_period: 14
+    entry_threshold: 30
+    exit_threshold: 55
+    trend_sma: 200
+    max_hold_days: 20
+    use_trend_filter: false
+  momentum:
+    lookback_months: 6
+    skip_months: 1
+    top_n: 2
+
+# -----------------------------------------------------------------------------
+# Validation & Robustness Settings
+# -----------------------------------------------------------------------------
+validation:
+  walk_forward:
+    train_years: 3
+    test_years: 1
+    step_years: 1
+  ma_grid:
+    fast: [10, 20, 30, 40, 50, 60, 80, 100]
+    slow: [100, 125, 150, 175, 200, 225, 250]
+  rsi_grid:
+    entry: [20, 25, 30, 35, 40]
+    exit: [45, 50, 55, 60, 65, 70]
+  monte_carlo:
+    n_runs: 1000
+    block_length: 20     # average regime/hold block length for random-signal test
+
+# -----------------------------------------------------------------------------
+# Regime Classification (objective, computed using lagged Nifty 50 indicators)
+# -----------------------------------------------------------------------------
+regime:
+  sma_window: 200
+  slope_lookback: 20           # 20 trading days (~1 month) SMA slope
+  bear_drawdown_threshold: -0.10   # drawdown <= -10% AND SMA slope < 0 => Bear
+  bull_slope_threshold: 0.005      # SMA 20-day % change >= +0.5% AND price > SMA => Bull
+  # Everything else => Sideways
+
+# -----------------------------------------------------------------------------
+# Reporting / Output Paths
+# -----------------------------------------------------------------------------
+outputs:
+  tables_dir: "report/tables"
+  figures_dir: "report/figures"
+  report_md: "report/final_report.md"
+  report_pdf: "report/final_report.pdf"
+  notebooks_dir: "notebooks"
