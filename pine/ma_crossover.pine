@@ -1,0 +1,60 @@
+//@version=5
+// =============================================================================
+// Moving Average Crossover — Long-Only (No Look-Ahead)
+// Educational research project, not investment advice.
+// =============================================================================
+// HOW TO COMPARE AGAINST PYTHON TRADES LOG (report/tables/trades_ma_50_200.csv):
+// 1. Load NSE:NIFTY (or Nifty 50 proxy) on Daily (1D) timeframe.
+// 2. Set date range to match config.yaml (2012-01-01 to latest).
+// 3. Keep `process_orders_on_close = false` so signals computed on bar t close
+//    execute on bar t+1 (NO look-ahead bias).
+// 4. Open TradingView Strategy Tester -> List of Trades and compare entry/exit
+//    dates and % returns against Python's `report/tables/trades_ma_50_200.csv`.
+//
+// LIKELY REASONS FOR SMALL DIFFERENCES vs PYTHON:
+// - Data source: TradingView NSE:NIFTY vs Yahoo Finance ^NSEI (occasional
+//   missing candles, holidays, or minor close differences).
+// - Price adjustment: Yahoo auto_adjust adjusts for splits/dividends on stocks;
+//   index series may differ slightly around historical revisions.
+// - Fill timing: TradingView fills at bar t+1 OPEN (`process_orders_on_close=false`),
+//   whereas our vectorized Python baseline applies bar t+1 close-to-close return
+//   (equivalent to filling right at bar t close entering bar t+1).
+// - Cost model: TradingView `commission_value` is a flat symmetric % per side;
+//   Python models asymmetric buy/sell costs (stamp duty on buy side only, GST).
+// =============================================================================
+strategy(
+    "MA Crossover (Long-Only, Honest)",
+    overlay=true,
+    initial_capital=1000000,
+    default_qty_type=strategy.percent_of_equity,
+    default_qty_value=100,
+    commission_type=strategy.commission.percent,
+    commission_value=0.16,        // Conservative per-side placeholder (verify broker sheet!)
+    slippage=5,                   // Placeholder ticks; adjust to match ~0.05% slippage
+    process_orders_on_close=false // CRITICAL: execute on next bar to avoid look-ahead
+)
+
+// Inputs
+fastLen   = input.int(50,  "Fast SMA Length", minval=2, maxval=200)
+slowLen   = input.int(200, "Slow SMA Length", minval=5, maxval=400)
+startDate = input.time(timestamp("2012-01-01 00:00 +0530"), "Start Date")
+endDate   = input.time(timestamp("2030-12-31 23:59 +0530"), "End Date")
+
+inWindow = (time >= startDate) and (time <= endDate)
+
+// Strictly causal SMAs
+fastSMA = ta.sma(close, fastLen)
+slowSMA = ta.sma(close, slowLen)
+
+longCond = fastSMA > slowSMA
+exitCond = fastSMA <= slowSMA
+
+if inWindow and longCond and strategy.position_size == 0
+    strategy.entry("Long", strategy.long)
+
+if inWindow and exitCond and strategy.position_size > 0
+    strategy.close("Long")
+
+plot(fastSMA, "Fast SMA", color=color.new(color.blue, 0), linewidth=2)
+plot(slowSMA, "Slow SMA", color=color.new(color.red, 0),  linewidth=2)
+bgcolor(strategy.position_size > 0 ? color.new(color.green, 92) : na)

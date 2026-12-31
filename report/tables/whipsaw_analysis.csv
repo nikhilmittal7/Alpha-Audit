@@ -1,0 +1,3 @@
+strategy,total_closed_trades,whipsaw_count,whipsaw_pct,whipsaws_in_sideways,avg_whipsaw_loss_pct
+MA Crossover (50/200),10,0,0.0,0,0.0
+MA Crossover (20/50),33,8,24.2,2,-5.2

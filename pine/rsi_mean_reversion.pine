@@ -1,0 +1,67 @@
+//@version=5
+// =============================================================================
+// RSI Mean Reversion with Optional Trend Filter & Time Stop — Long-Only
+// Educational research project, not investment advice.
+// =============================================================================
+// HOW TO COMPARE AGAINST PYTHON TRADES LOG (report/tables/trades_rsi_filtered.csv):
+// 1. Load NSE:NIFTY on Daily (1D) timeframe.
+// 2. Match inputs to config.yaml: RSI=14, Entry<30, Exit>55, Trend SMA=200,
+//    Max Hold Days=20, Use Trend Filter=true (toggle false to match unfiltered).
+// 3. Keep `process_orders_on_close = false` so signals computed on bar t close
+//    execute on bar t+1 (NO look-ahead bias).
+// 4. Compare TradingView Strategy Tester -> List of Trades against Python CSV.
+//
+// LIKELY REASONS FOR SMALL DIFFERENCES vs PYTHON:
+// - Data source: TradingView NSE:NIFTY vs Yahoo Finance ^NSEI.
+// - RSI initialization: Both use Wilder's smoothing (`ta.rsi` vs alpha=1/period),
+//   so values converge after ~100 bars; very early signals may differ slightly.
+// - Fill timing: TradingView fills at bar t+1 OPEN (`process_orders_on_close=false`);
+//   Python vectorized engine uses close-to-close shifted return (`signal.shift(1)`).
+// - Time-stop bar counting: Off-by-1 bar around weekend/holiday boundaries can occur.
+// - Asymmetric costs: Python applies stamp duty on buy only; TradingView uses flat %.
+// =============================================================================
+strategy(
+    "RSI Mean Reversion (Long-Only, Honest)",
+    overlay=true,
+    initial_capital=1000000,
+    default_qty_type=strategy.percent_of_equity,
+    default_qty_value=100,
+    commission_type=strategy.commission.percent,
+    commission_value=0.16,        // Conservative per-side placeholder (verify broker sheet!)
+    slippage=5,                   // Placeholder ticks; adjust to match ~0.05% slippage
+    process_orders_on_close=false // CRITICAL: execute on next bar to avoid look-ahead
+)
+
+// Inputs
+rsiLen         = input.int(14,    "RSI Period", minval=2, maxval=50)
+entryThresh    = input.float(30.0,"RSI Entry Threshold (<)", minval=5.0, maxval=50.0)
+exitThresh     = input.float(55.0,"RSI Exit Threshold (>)",  minval=30.0, maxval=90.0)
+useTrendFilter = input.bool(true, "Use Trend Filter (Close > SMA)")
+trendLen       = input.int(200,   "Trend SMA Length", minval=20, maxval=400)
+maxHoldBars    = input.int(20,    "Time Stop (Max Bars Held)", minval=1, maxval=120)
+startDate      = input.time(timestamp("2012-01-01 00:00 +0530"), "Start Date")
+endDate        = input.time(timestamp("2030-12-31 23:59 +0530"), "End Date")
+
+inWindow = (time >= startDate) and (time <= endDate)
+
+rsiVal   = ta.rsi(close, rsiLen)
+trendSMA = ta.sma(close, trendLen)
+
+var int barsHeld = 0
+if strategy.position_size > 0
+    barsHeld += 1
+else
+    barsHeld := 0
+
+trendOk   = (not useTrendFilter) or (close > trendSMA)
+entryCond = (rsiVal < entryThresh) and trendOk
+exitCond  = (rsiVal > exitThresh) or (barsHeld >= maxHoldBars)
+
+if inWindow and entryCond and strategy.position_size == 0
+    strategy.entry("LongRSI", strategy.long)
+
+if inWindow and exitCond and strategy.position_size > 0
+    strategy.close("LongRSI")
+
+plot(useTrendFilter ? trendSMA : na, "Trend SMA", color=color.new(color.orange, 0), linewidth=2)
+bgcolor(strategy.position_size > 0 ? color.new(color.teal, 90) : na)
